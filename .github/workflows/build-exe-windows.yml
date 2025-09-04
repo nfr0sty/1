@@ -1,0 +1,67 @@
+name: build-exe-windows
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd   # весь job в CMD, без PowerShell
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip wheel
+          if exist requirements.txt (
+            python -m pip install -r requirements.txt
+          ) else (
+            echo WARNING: requirements.txt not found
+          )
+          python -m pip install pyinstaller
+
+      - name: Clean
+        run: |
+          if exist build rmdir /s /q build
+          if exist dist rmdir /s /q dist
+          if exist buildspec rmdir /s /q buildspec
+          del /f /q *.spec 2>nul
+
+      - name: Preinstall Playwright Chromium
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+          if not exist "%USERPROFILE%\AppData\Local\ms-playwright" (
+            echo ERROR: ms-playwright dir not found after playwright install & exit /b 1
+          )
+
+      - name: Build EXE (onefile, pack Playwright browsers)
+        run: |
+          set PWB=%USERPROFILE%\AppData\Local\ms-playwright
+          if not exist "%PWB%" ( echo ERROR: no ms-playwright dir & exit /b 1 )
+          pyinstaller ^
+            --noconsole --onefile --clean ^
+            --specpath buildspec ^
+            --name "QRMobile" ^
+            --collect-all playwright ^
+            --add-data "%PWB%;pw_browsers" ^
+            app\app_gui.py
+
+      - name: Show dist
+        run: |
+          if exist dist (dir dist /s) else (echo dist not found)
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: QRMobile-exe
+          path: dist/QRMobile.exe
+          if-no-files-found: error
